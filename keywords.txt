@@ -307,3 +307,62 @@ celiac
 stuttering
 speech therapy
 physical therapy exercises
+
+# Экзамены и допуски (дополнение)
+epa 608
+journeyman electrician exam
+plumbing license exam
+contractor license exam
+home inspector exam
+ase practice test
+welding certification
+emt practice test
+phlebotomy exam
+pharmacy technician exam
+medical assistant exam
+cosmetology exam
+esthetician exam
+barber exam
+forklift certification
+osha 10
+food handler
+servsafe
+insurance license exam
+notary exam
+series 7
+personal trainer exam
+nasm cpt
+# Болезни и быт (дополнение)
+endometriosis tracker
+lupus
+crohns
+fibromyalgia
+chronic pain diary
+seizure tracker
+pots syndrome
+thyroid
+hashimoto
+acid reflux diet
+histamine intolerance
+kidney stones
+vertigo
+house cleaning checklist
+adhd cleaning
+declutter
+plant watering reminder
+# Узкие профессии (дополнение)
+home bakery
+cake pricing calculator
+candle making
+soap calculator
+tile calculator
+drywall calculator
+fence calculator
+flooring calculator
+pressure washing estimate
+painting estimate
+handyman invoice
+cleaning business
+dog grooming app
+lash tech booking
+pool service
