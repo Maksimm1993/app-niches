@@ -117,6 +117,8 @@ details.help td,details.help th{font-size:13px;padding:4px 10px}
   <div class="filters">
     <label class="wide"><span id="q-label">Название или разработчик</span><input id="f-q" type="search" placeholder="например, scanner"></label>
     <label>Категория<select id="f-cat"><option value="">Все</option></select></label>
+    <label class="nicheonly">Срочная задача<select id="f-task"><option value="">Все запросы</option><option value="only">Только задачи</option></select></label>
+    <label class="nicheonly">Медицина с риском<select id="f-risk"><option value="">Показывать</option><option value="hide">Скрыть</option></select></label>
     <label class="apponly">Крупные разработчики<select id="f-studio"><option value="">Показывать</option><option value="hide">Скрыть</option><option value="only">Только они</option></select></label>
     <label class="apponly">Много денег на скачивание<select id="f-eff"><option value="">Все приложения</option><option value="only">Только такие</option></select></label>
     <label class="apponly">Выручка, $/мес<span class="pair"><input id="f-rmin" type="number" min="0" placeholder="от"><input id="f-rmax" type="number" min="0" placeholder="до"></span></label>
@@ -140,7 +142,13 @@ details.help td,details.help th{font-size:13px;padding:4px 10px}
   <details class="help">
     <summary>Как читать цифры</summary>
     <ul>
-      <li><b>Ниши</b> — по каждому поисковому запросу смотрятся первые 10 мест выдачи App Store. «Новички с выручкой» — сколько приложений не старше года уже зарабатывают от нижней границы целевого диапазона: значит, в нишу реально пробиться. «Слабых мест» — сколько из 10 мест занято приложениями с выручкой меньше $1000 (или пустует): туда легче встать. «Студий» — сколько мест у крупных разработчиков. «Топ-3 без обновлений» — сколько лидеров не обновлялись больше года. Полный круг по всем запросам занимает около двух недель; выручка внутри ниши — те же ориентировочные оценки.</li>
+      <li><b>Ниши</b> — по каждому поисковому запросу смотрятся первые 10 мест выдачи App Store. Запросы берутся из вашего списка, из подсказок App Store к нему и из названий небольших платных приложений (например, «Tidy House - Cleaning Schedule» даёт запрос «cleaning schedule»). Названия чужих приложений и бренды отсеиваются, запросы без денег в выдаче удаляются сами.</li>
+      <li><b>Балл ниши</b> — общий итог: 2 за каждого новичка с выручкой + 1 за каждого одиночку с выручкой + до 3 за «платят за главное» + 0,3 за каждое слабое место + 2 за отметку «задача» − 1,5 за каждую студию − 2, если одиночки там не зарабатывают. Это подсказка, с чего начать проверку, а не готовый вывод.</li>
+      <li><b>Одиночки с выручкой</b> — сколько приложений в выдаче зарабатывают от $1000 в месяц и при этом не принадлежат крупным студиям. «Новички с выручкой» — сколько приложений не старше года зарабатывают от нижней границы целевого диапазона.</li>
+      <li><b>Платят за главное</b> — доля зарабатывающих приложений выдачи, где платят за саму функцию: платное приложение, подписка, разблокировка, кредиты на использование. Покупки вроде монет, подсказок и стикеров — «за добавки». Определяется по названиям покупок на странице App Store; пока страницу не проверили, приложение считается за половину.</li>
+      <li><b>О деньгах в отзывах</b> — какая доля свежих отзывов (до 50 у каждого приложения) говорит про подписку, пробный период или оплату. Высокая доля обычно значит, что платить просят сразу и за главное.</li>
+      <li><b>Отметки:</b> «задача» — в запросе есть конкретное действие (сканировать, найти, измерить, перевести, сдать тест…); «мед. риск» — диагностика или измерение здоровья, такие приложения Apple проверяет строго, а в США может понадобиться разрешение FDA. «≥» у выручки — модель насчитала больше, но оценка упёрлась в потолок (последнее место чарта категории).</li>
+      <li>«Слабых мест» — сколько из 10 мест занято приложениями с выручкой меньше $1000 (или пустует). «Студий» — сколько мест у крупных разработчиков. «Топ-3 без обновлений» — сколько лидеров не обновлялись больше года. Полный круг по всем запросам занимает около трёх недель; выручка внутри ниши — те же ориентировочные оценки.</li>
       <li><b>Много $ на скачивание</b> — приложение есть в Grossing-чарте (или его выручка известна), а оценок набирает мало: зарабатывает минимум в 3 раза больше обычного для своей категории при таком же числе скачиваний. Причина может быть любой — цена, хорошая конверсия, удачный пейвол. Такие приложения попадают в кандидаты даже при малом приросте оценок.</li>
       <li><b>Студия</b> — у разработчика 10+ приложений в базе или общая выручка от $300 тыс в месяц. Повторить их успех в одиночку сложно, но их присутствие показывает, что в нише есть деньги.</li>
       <li><b>Тяжёлые игры</b> (Action, Strategy, RPG, Racing, Casino, Simulation) в кандидаты не попадают, но видны во «Всех приложениях» (категория «Игры: тяжёлые»).</li>
@@ -162,9 +170,10 @@ details.help td,details.help th{font-size:13px;padding:4px 10px}
 (function(){
   "use strict";
   // порядок полей в строке данных (как в collector.py → export)
-  const F={id:0,name:1,dev:2,cat:3,price:4,cnt:5,rat:6,rpd:7,hist:8,rev:9,chart:10,rank:11,rel:12,upd:13,mom:14,cand:15,iap:16,dl:17,mon:18,src:19,url:20,grp:21,studio:22,eff:23};
+  const F={id:0,name:1,dev:2,cat:3,price:4,cnt:5,rat:6,rpd:7,hist:8,rev:9,chart:10,rank:11,rel:12,upd:13,mom:14,cand:15,iap:16,dl:17,mon:18,src:19,url:20,grp:21,studio:22,eff:23,pay:24,rv:25,capped:26};
   // поля ниши (как в collector.py → niches)
-  const NF={kw:0,grp:1,tot:2,earn:3,newe:4,weak:5,stud:6,lrat:7,stale:8,bid:9,bname:10,brev:11};
+  const NF={kw:0,grp:1,tot:2,earn:3,newe:4,weak:5,stud:6,lrat:7,stale:8,bid:9,bname:10,brev:11,score:12,core:13,task:14,risk:15,indie:16,bcap:17,mtalk:18,sim:19,simk:20};
+  const PAY={core:"за главное",mixed:"смешанно",extras:"за добавки"};
   const D=window.APP_DATA||{rows:[]};
   const rows=D.rows||[];
   const niches=D.niches||[];
@@ -189,12 +198,14 @@ details.help td,details.help th{font-size:13px;padding:4px 10px}
   const NCOLS=[
     {k:"kw",t:"Поисковый запрос",cls:"l"},
     {k:"grp",t:"Категория",cls:"l"},
+    {k:"score",t:"Балл"},
+    {k:"indie",t:"Одиночки с выручкой"},
     {k:"newe",t:"Новички с выручкой"},
+    {k:"core",t:"Платят за главное"},
+    {k:"mtalk",t:"О деньгах в отзывах"},
     {k:"weak",t:"Слабых мест из "+TOP},
-    {k:"earn",t:"Зарабатывают от $"+Math.round(TARGET[0]/1000)+" тыс"},
-    {k:"tot",t:"Выручка топ-"+TOP+", $/мес"},
     {k:"stud",t:"Студий"},
-    {k:"lrat",t:"Рейтинг топ-3"},
+    {k:"tot",t:"Выручка топ-"+TOP+", $/мес"},
     {k:"stale",t:"Топ-3 без обновлений год+"},
     {k:"brev",t:"Лучший новичок",cls:"l"},
   ];
@@ -263,7 +274,8 @@ details.help td,details.help th{font-size:13px;padding:4px 10px}
     const q=val("f-q").toLowerCase(), cat=val("f-cat"), price=val("f-price"), src=val("f-src"), rel=val("f-rel");
     const studio=val("f-studio"), eff=val("f-eff");
     const rmin=nOrNull("f-rmin"), rmax=nOrNull("f-rmax"), rpd=nOrNull("f-rpd"), cmin=nOrNull("f-cmin"), cmax=nOrNull("f-cmax");
-    if(isN()) return niches.filter(n=>(!q||n[NF.kw].includes(q))&&(!cat||n[NF.grp]===cat));
+    const task=val("f-task"), risk=val("f-risk");
+    if(isN()) return niches.filter(n=>(!q||n[NF.kw].includes(q)||(n[NF.simk]||"").includes(q))&&(!cat||n[NF.grp]===cat)&&(!task||n[NF.task])&&(!(risk&&n[NF.risk])));
     return rows.filter(r=>{
       if(state.tab==="cand" && !r[F.cand]) return false;
       if(q && !(r[F.name].toLowerCase().includes(q)||r[F.dev].toLowerCase().includes(q))) return false;
@@ -307,30 +319,36 @@ details.help td,details.help th{font-size:13px;padding:4px 10px}
       "<td class='cat l'>"+esc(r[F.cat])+(r[F.cand]&&state.tab==="all"?"<span class='badge'>кандидат</span>":"")+
         (r[F.eff]?"<span class='badge money' title='Зарабатывает намного больше обычного при таком числе скачиваний'>много $ на скачивание</span>":"")+
         (r[F.studio]?"<span class='badge soft' title='У разработчика много приложений или большая общая выручка'>студия</span>":"")+"</td>"+
-      "<td><div class='rev'><div><b>"+money(v)+"</b>"+src+"</div><div class='scale' aria-hidden='true'><div class='zone' style='left:"+ZONE_L+"%;width:"+ZONE_W+"%'></div><div class='tick"+(inZone?" in":"")+"' style='left:"+pos(v)+"%'></div></div></div></td>"+
+      "<td><div class='rev'><div><b>"+(r[F.capped]?"<span title='Модель насчитала больше, но выручка ограничена последним местом чарта категории'>≥ </span>":"")+money(v)+"</b>"+src+"</div><div class='scale' aria-hidden='true'><div class='zone' style='left:"+ZONE_L+"%;width:"+ZONE_W+"%'></div><div class='tick"+(inZone?" in":"")+"' style='left:"+pos(v)+"%'></div></div></div></td>"+
       "<td>"+approx+(r[F.rpd]>=10?"<span class='hot'>":"<span>")+r[F.rpd].toLocaleString("ru-RU",{maximumFractionDigits:1})+"</span></td>"+
       "<td class='dim'>"+num(r[F.dl])+"</td>"+
       "<td>"+num(r[F.cnt])+"</td>"+
       "<td>"+(mom>=10?"<span class='hot'>":"<span>")+mom.toLocaleString("ru-RU",{maximumFractionDigits:mom<10?1:0})+"%</span></td>"+
       "<td>"+(r[F.rat]?r[F.rat].toFixed(1):"—")+"</td>"+
       "<td>"+(r[F.price]>0?"$"+r[F.price].toFixed(2):"<span class='dim'>бесплатно</span>")+"</td>"+
-      "<td class='dim'>"+(r[F.iap]?"$"+r[F.iap].toFixed(2):r[F.mon]===0?"нет":r[F.mon]===1?"есть":"—")+"</td>"+
+      "<td class='dim'>"+(r[F.iap]?"$"+r[F.iap].toFixed(2):r[F.mon]===0?"нет":r[F.mon]===1?"есть":"—")+
+        (r[F.pay]?"<br><small>"+PAY[r[F.pay]]+"</small>":"")+(r[F.rv]!=null?"<br><small title='Доля свежих отзывов, где говорят про оплату'>о деньгах "+r[F.rv]+"%</small>":"")+"</td>"+
       "<td>"+fmtDate(r[F.rel])+"</td>"+
     "</tr>";
   }
 
   function nicheHtml(n){
     const hi=(v,good)=>(good?"<span class='hot'>":"<span>")+num(v)+"</span>";
-    const best=n[NF.bid]?"<a href='https://apps.apple.com/us/app/id"+n[NF.bid]+"' target='_blank' rel='noopener'>"+esc(n[NF.bname])+"</a><span>"+money(n[NF.brev])+" в месяц</span>":"<span>—</span>";
+    const best=n[NF.bid]?"<a href='https://apps.apple.com/us/app/id"+n[NF.bid]+"' target='_blank' rel='noopener'>"+esc(n[NF.bname])+"</a><span>"+(n[NF.bcap]?"≥ ":"")+money(n[NF.brev])+" в месяц</span>":"<span>—</span>";
+    const pct=v=>v==null?"<span class='dim'>—</span>":num(v)+"%";
     return "<tr>"+
-      "<td class='l'><b>"+esc(n[NF.kw])+"</b></td>"+
+      "<td class='l'><b>"+esc(n[NF.kw])+"</b>"+(n[NF.task]?"<span class='badge money' title='Запрос — конкретная задача, которую решают прямо сейчас'>задача</span>":"")+
+        (n[NF.risk]?"<span class='badge' title='Диагностика или измерение здоровья: Apple проверяет строго, возможны требования FDA'>мед. риск</span>":"")+
+        (n[NF.sim]?"<small class='dim' style='display:block' title='"+esc(n[NF.simk])+"'>+ ещё "+n[NF.sim]+" похожих запросов</small>":"")+"</td>"+
       "<td class='cat l'>"+esc(n[NF.grp])+"</td>"+
+      "<td><b>"+String(n[NF.score]).replace(".",",")+"</b></td>"+
+      "<td>"+hi(n[NF.indie],n[NF.indie]>=3)+"</td>"+
       "<td>"+hi(n[NF.newe],n[NF.newe]>0)+"</td>"+
+      "<td>"+(n[NF.core]>=70?"<span class='hot'>"+n[NF.core]+"%</span>":pct(n[NF.core]))+"</td>"+
+      "<td>"+pct(n[NF.mtalk])+"</td>"+
       "<td>"+hi(n[NF.weak],n[NF.weak]>=5)+"</td>"+
-      "<td>"+num(n[NF.earn])+"</td>"+
-      "<td>"+money(n[NF.tot])+"</td>"+
       "<td class='dim'>"+num(n[NF.stud])+"</td>"+
-      "<td>"+(n[NF.lrat]?String(n[NF.lrat]).replace(".",","):"—")+"</td>"+
+      "<td>"+money(n[NF.tot])+"</td>"+
       "<td>"+hi(n[NF.stale],n[NF.stale]>0)+"</td>"+
       "<td class='app l'>"+best+"</td>"+
     "</tr>";
@@ -358,17 +376,18 @@ details.help td,details.help th{font-size:13px;padding:4px 10px}
       if(th.dataset.k===state.sort) th.setAttribute("aria-sort",state.dir<0?"descending":"ascending"); else th.removeAttribute("aria-sort");
     });
     $("tabnote").textContent=isN()
-      ?"Поисковые запросы и что происходит в первых "+TOP+" местах выдачи. Хорошая ниша: новички (до года) уже зарабатывают, много слабых мест, мало студий, лидеры давно не обновлялись."
+      ?"Поисковые запросы и что происходит в первых "+TOP+" местах выдачи. Сверху — ниши, где одиночки и новички уже зарабатывают, платят за главную функцию, а крупных студий мало. Отметка «задача» — человек приходит решить конкретную проблему."
       :state.tab==="cand"
       ?"Молодые приложения (до 2 лет) с выручкой "+money(TARGET[0])+"–"+money(TARGET[1])+" в месяц и небольшим общим числом оценок: либо оценки быстро растут, либо приложение зарабатывает много на одно скачивание. Тяжёлые жанры игр не показываются. Условия меняются в config.yaml."
       :"Все приложения с оценкой выручки от $1 тыс в месяц, включая чарты. Используйте фильтры, чтобы сузить список.";
   }
 
   function setTab(t){
-    if((t==="niche")!==isN()){ state.sort=t==="niche"?"newe":"rev"; state.dir=-1; }
+    if((t==="niche")!==isN()){ state.sort=t==="niche"?"score":"rev"; state.dir=-1; }
     state.tab=t; state.page=0;
     ["niche","cand","all"].forEach(x=>$("tab-"+x).setAttribute("aria-selected",t===x));
     document.querySelectorAll(".apponly").forEach(el=>el.classList.toggle("hide",isN()));
+    document.querySelectorAll(".nicheonly").forEach(el=>el.classList.toggle("hide",!isN()));
     $("q-label").textContent=isN()?"Поисковый запрос":"Название или разработчик";
     renderHead();
     update();
@@ -388,11 +407,11 @@ details.help td,details.help th{font-size:13px;padding:4px 10px}
   $("b-csv").onclick=()=>{
     const q=s=>'"'+String(s??"").replace(/"/g,'""')+'"';
     const head=isN()
-      ?["keyword","category","new_earners","weak_spots","earners","top_revenue_usd_month","studios","top3_rating","top3_stale","best_new_app","best_new_revenue","best_new_url"]
-      :["id","name","developer","category","revenue_usd_month","revenue_source","chart_rank","ratings_per_day","downloads_per_day","ratings_total","growth_month_pct","rating","price","iap_median","has_purchases","release","last_update","candidate","high_rev_per_download","studio","url"];
+      ?["keyword","category","score","indie_earners","new_earners","pays_for_core_pct","money_in_reviews_pct","task","med_risk","weak_spots","earners","top_revenue_usd_month","studios","top3_rating","top3_stale","best_new_app","best_new_revenue","best_new_url","similar_keywords"]
+      :["id","name","developer","category","revenue_usd_month","revenue_source","chart_rank","ratings_per_day","downloads_per_day","ratings_total","growth_month_pct","rating","price","iap_median","has_purchases","release","last_update","candidate","high_rev_per_download","studio","pays_for","money_in_reviews_pct","revenue_capped","url"];
     const lines=isN()
-      ?view.map(n=>[q(n[NF.kw]),q(n[NF.grp]),n[NF.newe],n[NF.weak],n[NF.earn],n[NF.tot],n[NF.stud],n[NF.lrat]??"",n[NF.stale],q(n[NF.bname]),n[NF.brev]??"",n[NF.bid]?"https://apps.apple.com/us/app/id"+n[NF.bid]:""].join(","))
-      :view.map(r=>[r[F.id],q(r[F.name]),q(r[F.dev]),q(r[F.cat]),r[F.rev],r[F.src]||"",q(r[F.rank]),r[F.rpd],r[F.dl],r[F.cnt],(r[F.mom]*100).toFixed(1),r[F.rat],r[F.price],r[F.iap]??"",r[F.mon]??"",r[F.rel],r[F.upd],r[F.cand],r[F.eff],r[F.studio],"https://apps.apple.com/us/app/id"+r[F.id]].join(","));
+      ?view.map(n=>[q(n[NF.kw]),q(n[NF.grp]),n[NF.score],n[NF.indie],n[NF.newe],n[NF.core],n[NF.mtalk]??"",n[NF.task],n[NF.risk],n[NF.weak],n[NF.earn],n[NF.tot],n[NF.stud],n[NF.lrat]??"",n[NF.stale],q(n[NF.bname]),n[NF.brev]??"",n[NF.bid]?"https://apps.apple.com/us/app/id"+n[NF.bid]:"",q(n[NF.simk])].join(","))
+      :view.map(r=>[r[F.id],q(r[F.name]),q(r[F.dev]),q(r[F.cat]),r[F.rev],r[F.src]||"",q(r[F.rank]),r[F.rpd],r[F.dl],r[F.cnt],(r[F.mom]*100).toFixed(1),r[F.rat],r[F.price],r[F.iap]??"",r[F.mon]??"",r[F.rel],r[F.upd],r[F.cand],r[F.eff],r[F.studio],r[F.pay]||"",r[F.rv]??"",r[F.capped],"https://apps.apple.com/us/app/id"+r[F.id]].join(","));
     const blob=new Blob(["\ufeff"+head.join(",")+"\n"+lines.join("\n")],{type:"text/csv;charset=utf-8"});
     const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="app-niches-"+(D.updated||"data")+".csv";
     document.body.appendChild(a); a.click(); a.remove();

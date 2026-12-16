@@ -210,3 +210,100 @@ manga
 comics
 audiobooks
 stories
+
+# Узкие задачи (неочевидные ниши: человек приходит с конкретной проблемой)
+# Дом и быт
+cleaning schedule
+chore chart
+home maintenance
+home inventory
+moving checklist
+laundry symbols
+stain remover guide
+pool chemistry
+lawn care
+pest identifier
+# Питомцы
+pet medication reminder
+dog walking tracker
+aquarium
+chicken keeping
+horse care
+# Машина и техника
+obd2 scanner
+car scanner
+tire pressure
+vin decoder
+speedometer
+# Документы
+passport photo
+id photo
+sign pdf
+fill pdf form
+pdf to word
+scan to pdf
+notary
+will maker
+lease agreement
+# Экзамены и допуски
+dmv practice test
+cdl practice test
+citizenship test
+real estate exam
+nclex
+asvab
+cna practice test
+faa part 107
+ham radio exam
+boater exam
+hunter education
+# Работа руками
+hvac calculator
+electrician calculator
+plumbing
+roofing calculator
+concrete calculator
+construction calculator
+woodworking
+sewing
+knitting counter
+crochet pattern
+# Измерить или найти
+decibel meter
+light meter
+angle finder
+protractor
+compass
+altimeter
+bluetooth finder
+hidden camera detector
+find my car
+# Здоровье: конкретные состояния
+migraine tracker
+symptom tracker
+medication reminder
+pill reminder
+ibs tracker
+low fodmap
+gout
+eczema
+psoriasis
+tinnitus
+adhd planner
+caregiver
+dementia
+diabetes log
+blood sugar log
+kidney diet
+low sodium
+pcos
+menopause
+fertility tracker
+contraction timer
+breastfeeding tracker
+pumping log
+allergy tracker
+celiac
+stuttering
+speech therapy
+physical therapy exercises

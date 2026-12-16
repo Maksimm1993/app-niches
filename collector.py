@@ -14,6 +14,7 @@
   6. Сохранение базы (папка state/) и данных для сайта (site/data.js).
 """
 
+import collections
 import csv
 import datetime as dt
 import html
@@ -43,6 +44,30 @@ LOOKUP_URL = "https://itunes.apple.com/lookup"
 HINTS_URL = "https://search.itunes.apple.com/WebObjects/MZSearchHints.woa/wa/hints"
 RSS_URL = "https://itunes.apple.com/us/rss/{feed}/limit=200{genre}/json"
 PAGE_URL = "https://apps.apple.com/us/app/id{id}"
+REVIEWS_URL = "https://itunes.apple.com/rss/customerreviews/id={id}/json?cc=us"
+
+# Части названия приложения: «Tidy House - Cleaning Schedule» → «Tidy House», «Cleaning Schedule»
+NAME_SEP = re.compile(r"\s*(?::|\||\s[-–—]\s)\s*")
+# Слова, которые не меняют смысл запроса («habit tracker free» = «habit tracker»)
+FILLER = {"free", "app", "apps", "the", "for", "best", "pro", "plus", "lite", "my", "your", "a", "an",
+          "iphone", "ipad", "ios", "new", "top", "online", "and", "with", "of", "by", "2024", "2025", "2026", "2027"}
+# Покупки «за главное»: подписка или разблокировка всего приложения (кредиты в ИИ-приложениях — тоже плата за главное)
+PAY_EXTRAS = re.compile(r"coin|gem|diamond|\blives?\b|hint|energy|boost|chip|spin|ticket|sticker|theme|skin|outfit|costume", re.I)
+PAY_CORE = re.compile(r"week|month|year|annual|lifetime|premium|\bpro\b|plus|unlimited|unlock|full|subscri|member|vip|"
+                      r"access|upgrade|forever|credit|token", re.I)
+# Отзывы, где говорят про деньги
+PAY_TALK = re.compile(r"subscri|paywall|\bpay\b|\bpaid\b|payment|free trial|charg|refund|premium|price|expensive|\$\d", re.I)
+# Запрос — конкретная задача, которую решают прямо сейчас
+TASK_WORDS = re.compile(r"\b(scan|scanner|fax|sign|signature|convert|converter|remove|remover|eraser|identif\w*|identify|"
+                        r"measure|meter|ruler|translat\w*|unlock|fix|repair|recover\w*|find|finder|locat\w*|detector|"
+                        r"calculator|estimate|estimator|test|exam|practice|permit|notary|passport|id photo|visa photo|"
+                        r"timer|counter|tuner|checker|compress\w*|resize\w*|transcrib\w*|print\w*|mirror\w*|remote)\b")
+# Перегретые темы: ИИ-чаты, VPN и т.п. — очевидные ниши с огромными рекламными бюджетами
+HYPE = re.compile(r"\b(ai|a\.i|gpt|chatgpt|chatbot|vpn|proxy|anime|manga)\b")
+# Медицина с риском: диагноз или измерение — Apple проверяет строго, возможны требования FDA
+MED_RISK = re.compile(r"diagnos|detect\w* (?:cancer|disease|skin)|heart ?rate|pulse|blood pressure (?:monitor|check|measure)|"
+                      r"oxygen|spo2|glucose (?:monitor|check|meter)|skin (?:scan|check)|\bmole\b|\becg\b|\bekg\b|"
+                      r"(?:hearing|eye|vision) test")
 
 FEEDS = {
     "free": "topfreeapplications",
@@ -281,6 +306,54 @@ def read_keywords():
     return out
 
 
+def words(text):
+    return re.findall(r"[a-z0-9]+", text.lower())
+
+
+def kw_key(q):
+    """Ключ для поиска повторов: «to-do list free» и «to do lists» дают один ключ."""
+    return " ".join(sorted({w.rstrip("s") for w in words(q) if w not in FILLER}))
+
+
+def brand_words(apps):
+    """Слова-бренды: редкие слова, с которых начинается название какого-то приложения (pollybuzz, notesnook).
+    Второе значение — все слова, которые встречаются в названиях."""
+    freq, first = collections.Counter(), collections.Counter()
+    for a in apps.values():
+        w = words(a.get("n", ""))
+        freq.update(set(w))
+        if w:
+            first[w[0]] += 1
+    return {t for t, c in freq.items() if c <= 3 and first[t] and len(t) >= 3 and not t.isdigit()}, set(freq)
+
+
+def good_query(q, brands):
+    """Запрос годится как ниша: на английском, не название приложения, не бренд и не «… by Компания»."""
+    rare, vocab = brands
+    w = words(q)
+    return bool(re.fullmatch(r"[a-z0-9 &'+.\-/]+", q) and not NAME_SEP.search(q) and " by " not in f" {q} "
+                and not set(w) & rare and all(t in vocab or len(t) < 5 for t in w) and kw_key(q))
+
+
+def clean_keywords(apps, base, auto, tops):
+    """Убирает из автозапросов бренды, названия приложений и повторы."""
+    brands = brand_words(apps)
+    seen = {kw_key(q) for q in base}
+    kept = []
+    for q in auto:
+        k = kw_key(q)
+        if k not in seen and good_query(q, brands):
+            seen.add(k)
+            kept.append(q)
+    removed = len(auto) - len(kept)
+    auto[:] = kept
+    alive = set(base) | set(kept)
+    for kw in list(tops):
+        if kw not in alive:
+            del tops[kw]
+    log(f"  убрано автозапросов (бренды, повторы, не английский): {removed}, осталось: {len(kept)}")
+
+
 def read_known():
     """Реальная выручка из открытых источников (known_revenue.csv) → {id: {rev, label, url}}, в $/мес по США."""
     p = ROOT / "known_revenue.csv"
@@ -338,42 +411,73 @@ def suggestions(term):
 
 
 def expand_keywords(apps, meta, base, auto):
-    everything = base + auto
-    if not everything:
+    """Подсказки App Store — только к своим запросам из keywords.txt (иначе список уходит в бренды)."""
+    if not base:
         return
-    known = set(everything)
-    pos = meta.get("sug_pos", 0) % len(everything)
+    brands = brand_words(apps)
+    known = {kw_key(q) for q in base + auto}
+    pos = meta.get("sug_pos", 0) % len(base)
     new = 0
-    for k in range(min(CFG["suggest_seeds_per_day"], len(everything))):
+    for k in range(min(CFG["suggest_seeds_per_day"], len(base))):
         if len(auto) >= CFG["max_auto_keywords"] or not can_explore(apps):
             break
-        seed = everything[(pos + k) % len(everything)]
-        found = suggestions(seed)
+        found = suggestions(base[(pos + k) % len(base)])
         if found is None:
             log("  Apple не отдаёт подсказки, пропускаю этот этап до завтра")
             break
         for s in found:
-            if len(s) >= 3 and not s.isdigit() and s not in known:
-                known.add(s)
+            if len(s) >= 3 and good_query(s, brands) and kw_key(s) not in known:
+                known.add(kw_key(s))
                 auto.append(s)
                 new += 1
-        meta["sug_pos"] = (pos + k + 1) % len(everything)
+        meta["sug_pos"] = (pos + k + 1) % len(base)
     log(f"  новых запросов из подсказок: {new}, всего автозапросов: {len(auto)}")
+
+
+def name_phrases(name, brands):
+    """Ниши из названия: «Tidy House - Cleaning Schedule» → «cleaning schedule»."""
+    out = []
+    for part in NAME_SEP.split(name.lower())[1:]:
+        for q in re.split(r"\s*(?:&|,|\+|/|\band\b)\s*", part):
+            w = words(q)
+            if 2 <= len(w) <= 4 and not set(w) & brands[0] and not set(w) <= FILLER:
+                out.append(" ".join(w))
+    return out
+
+
+def name_keywords(apps, base, auto):
+    """Новые запросы из названий небольших платных приложений: фраза должна встречаться хотя бы у двух."""
+    brands = brand_words(apps)
+    count, keys = collections.Counter(), {kw_key(q) for q in base + auto}
+    for a in apps.values():
+        if a.get("cid") == 6014 or a.get("mon") is False:
+            continue
+        count.update(set(name_phrases(a.get("n", ""), brands)))
+    new = 0
+    for q, c in count.most_common():
+        if c < 2 or new >= CFG["name_keywords_per_day"] or len(auto) >= CFG["max_auto_keywords"]:
+            break
+        if kw_key(q) not in keys:
+            keys.add(kw_key(q))
+            auto.append(q)
+            new += 1
+    log(f"  новых запросов из названий приложений: {new}, всего автозапросов: {len(auto)}")
 
 
 # ---------------------------------------------------------------------------
 #  Этап 3. Соседи: разработчики и «похожие приложения»
 # ---------------------------------------------------------------------------
 
-def explore_order(apps, res):
+def explore_order(apps, res, tops):
     lo, hi = CFG["explore_min_revenue"], CFG["explore_max_revenue"]
+    in_tops = {i for _, ids in tops.values() for i in ids}
     items = []
     for i, m in res.items():
         if i not in apps or m["rev"] < lo:
             continue
         weight = (m["rpd"] + 0.1) * (1 if m["rev"] <= hi else 0.3) * (2 if m["cand"] else 1)
-        if m["cand"] and "mon" not in apps[i]:
-            weight *= 100  # сначала проверяем, есть ли у кандидатов платные функции
+        if (m["cand"] or (i in in_tops and not m["studio"])) and "mon" not in apps[i]:
+            weight *= 100  # сначала проверяем покупки у кандидатов и у небольших приложений из выдачи
         items.append((weight, i))
     items.sort(reverse=True)
     return [i for _, i in items]
@@ -397,17 +501,42 @@ def explore_developers(apps, hist, meta, order):
     log(f"  разработчиков просмотрено: {done}, новых приложений: {added}")
 
 
+def pay_type(names):
+    """За что платят по названиям покупок: core — подписка/доступ к главному, extras — монеты и прочие добавки."""
+    kinds = ["extras" if PAY_EXTRAS.search(n) else "core" if PAY_CORE.search(n) else None for n in names]
+    kinds = [k for k in kinds if k]
+    if not kinds:
+        return None
+    share = kinds.count("core") / len(kinds)
+    return "core" if share >= 0.6 else "extras" if share <= 0.3 else "mixed"
+
+
 def parse_page(app_id, txt):
-    """Похожие приложения, медианная цена покупок и есть ли покупки вообще (None — не удалось понять)."""
+    """Похожие приложения, медианная цена покупок, есть ли покупки (None — не удалось понять) и за что платят."""
     ids = set(re.findall(r"/app/(?:[^/\"'\s<>]+/)?id(\d{6,12})", txt))
     ids.discard(app_id)
     block = re.search(r'"title":"In-App Purchases","summary":"[^"]*","items":\[(.*?)\]', txt)
     if block:
         prices = [float(p) for p in re.findall(r'"trailingText":"\$(\d{1,4}\.\d{2})"', block.group(1))]
         prices = [p for p in prices if 0 < p < 1000]
-        return ids, (round(statistics.median(prices), 2) if prices else None), True
+        names = re.findall(r'"leadingText":"([^"]*)","trailingText":"\$', block.group(1))
+        return ids, (round(statistics.median(prices), 2) if prices else None), True, pay_type(names)
     # блок «Seller» есть на любой нормально загруженной странице; если он есть, а покупок нет — их нет
-    return ids, None, (False if '"title":"Seller"' in txt else None)
+    return ids, None, (False if '"title":"Seller"' in txt else None), None
+
+
+def review_money_share(app_id):
+    """Доля свежих отзывов (до 50), где говорят про деньги: подписку, пробный период, пейвол. None — нет данных."""
+    # с браузерным User-Agent лента отзывов приходит пустой
+    data = get(REVIEWS_URL.format(id=app_id), kind="page", headers={"User-Agent": "iTunes/12.13 (Macintosh; OS X 14.5)"})
+    entries = ((data or {}).get("feed") or {}).get("entry") or []
+    if isinstance(entries, dict):
+        entries = [entries]
+    texts = [(e.get("title") or {}).get("label", "") + " " + (e.get("content") or {}).get("label", "")
+             for e in entries if "content" in e]
+    if len(texts) < 5:
+        return None
+    return [round(100 * sum(bool(PAY_TALK.search(t)) for t in texts) / len(texts)), len(texts)]
 
 
 def explore_pages(apps, hist, order):
@@ -424,11 +553,17 @@ def explore_pages(apps, hist, order):
         done += 1
         if not txt:
             continue
-        ids, iap, mon = parse_page(i, txt)
+        ids, iap, mon, pay = parse_page(i, txt)
         if iap:
             a["iap"] = iap
         if mon is not None:
             a["mon"] = mon
+        if pay:
+            a["pay"] = pay
+        if mon and pay != "extras":
+            rv = review_money_share(i)
+            if rv:
+                a["rv"] = rv
         pending |= {x for x in ids if x not in apps}
     log(f"  страниц открыто: {done}, найдено новых ID: {len(pending)}")
     before = len(apps)
@@ -626,10 +761,12 @@ def compute(apps, hist, charts, chist, known):
         elif m["chart"]:
             rev, m["src"] = m["chart"], "chart"
         else:
-            rev, m["src"] = model_rev(i, a, k_cat.get(a.get("cid"), global_k)) * corr, "model"
+            raw = model_rev(i, a, k_cat.get(a.get("cid"), global_k)) * corr
+            m["src"] = "model"
             caps = [cap_cat[g] for g in [str(a.get("cid"))] + [g for g in a.get("gids", []) if g.startswith("7")]
                     if g in cap_cat]
-            rev = min([rev, last_overall * 0.98] + caps)
+            rev = min([raw, last_overall * 0.98] + caps)
+            m["capped"] = raw > rev * 1.01  # модель насчитала больше — показываем «не меньше»
             if m["last_chart"] is not None and caps:
                 # недавно был в чарте — значит, зарабатывает около его последнего места
                 rev = max(rev, 0.5 * min(caps))
@@ -686,10 +823,10 @@ def prune(apps, hist, res):
     log(f"  удалено пропавших из App Store: {len(gone)}, слабых: {max(extra, 0)}")
 
 
-def niches(apps, res, tops):
+def niches(apps, res, tops, auto):
     """Вкладка «Ниши»: что творится в первых местах выдачи по каждому поисковому запросу."""
     lo = CFG["candidates"]["min_revenue"]
-    rows = []
+    rows, dead = [], set()
     for kw, (day, ids) in list(tops.items()):
         if TODAY_N - day > CFG["niche_keep_days"]:
             del tops[kw]
@@ -697,20 +834,58 @@ def niches(apps, res, tops):
         top = [i for i in ids if i in apps and i in res]
         rev = {i: res[i]["rev"] for i in top}
         if sum(rev.values()) < CFG["export_min_revenue"]:
+            dead.add(kw)  # денег в выдаче нет — автозапрос освобождает место для новых
             continue
         new = [i for i in top if (days_since(apps[i].get("rel")) or 9999) <= CFG["niche_new_days"] and rev[i] >= lo]
         best = max(new, key=rev.get) if new else None
         lead = [apps[i] for i in ids[:3] if i in apps]
+        earning = [i for i in top if rev[i] >= 1000]
+        indie = [i for i in earning if not res[i]["studio"]]
+        studios = sum(res[i]["studio"] for i in top)
+        weak = CFG["niche_top"] - len(earning)  # места, где зарабатывают меньше $1000 или пусто
+
+        def core(a):  # 1 — платят за главное, 0.5 — непонятно, 0 — за добавки
+            if a.get("price", 0) > 0 or a.get("pay") == "core":
+                return 1
+            return 0 if a.get("pay") == "extras" or a.get("mon") is False else 0.5
+        core_share = sum(core(apps[i]) for i in earning) / len(earning) if earning else 0
+        money_talk = [apps[i]["rv"][0] for i in earning if apps[i].get("rv")]
+        names = " ".join(a.get("n", "") for a in lead).lower()
+        task = bool(TASK_WORDS.search(kw))
+        risk = bool(MED_RISK.search(kw) or MED_RISK.search(names))
+        score = (2 * len(new) + len(indie) + 3 * core_share + 0.3 * weak - 1.5 * studios
+                 + (2 if task else 0) - (2 if not indie else 0) - (5 if HYPE.search(kw) else 0))
         rows.append([
             kw, statistics.mode(group(apps[i]) for i in top), round(sum(rev.values())),
             sum(v >= lo for v in rev.values()),
             len(new),
-            CFG["niche_top"] - sum(v >= 1000 for v in rev.values()),  # места, где зарабатывают меньше $1000 или пусто
-            sum(res[i]["studio"] for i in top),
+            weak,
+            studios,
             round(statistics.mean(a.get("rat", 0) for a in lead), 1) if lead else None,
             sum((days_since(a.get("upd")) or 0) > 365 for a in lead),
             int(best) if best else None, apps[best]["n"] if best else "", round(rev[best]) if best else None,
+            round(score, 1), round(100 * core_share), 1 if task else 0, 1 if risk else 0, len(indie),
+            1 if best and res[best].get("capped") else 0,
+            round(statistics.mean(money_talk)) if money_talk else None,
+            set(top),
         ])
+    # Похожие запросы (больше половины общих приложений в выдаче) — одна ниша: оставляем лучший по баллу
+    rows.sort(key=lambda r: -r[12])
+    kept = []
+    for r in rows:
+        twin = next((k for k in kept if len(r[-1] & k[-1]) > CFG["niche_top"] // 2), None)
+        if twin:
+            twin[-2].append(r[0])
+        else:
+            r[-1:-1] = [[]]
+            kept.append(r)
+    rows = [r[:-2] + [len(r[-2]), ", ".join(r[-2][:8])] for r in kept]
+    before = len(auto)
+    auto[:] = [q for q in auto if q not in dead]
+    for kw in dead:
+        if kw not in auto:
+            tops.pop(kw, None)
+    log(f"  ниш: {len(rows)} (похожие запросы склеены), убрано пустых автозапросов: {before - len(auto)}")
     return rows
 
 
@@ -731,6 +906,7 @@ def export(apps, res, info, meta, n_keywords, n_auto, niche_rows):
             round(m["mom"], 4), 1 if m["cand"] else 0, a.get("iap"), round(m["rpd"] * dpr),
             {True: 1, False: 0}.get(a.get("mon")), m["src"], m.get("url"),
             group(a), 1 if m["studio"] else 0, 1 if m["eff"] else 0,
+            a.get("pay"), (a.get("rv") or [None])[0], 1 if m.get("capped") else 0,
         ])
     rows.sort(key=lambda r: -r[9])
     rows = rows[: CFG["export_max_rows"]]
@@ -778,6 +954,7 @@ def main():
     known = read_known()
     log(f"В базе {len(apps)} приложений, запросов: {len(base)} своих + {len(auto)} авто, "
         f"с известной выручкой: {len(known)}")
+    phase("Чистка поисковых запросов", clean_keywords, apps, base, auto, tops)
 
     charts = phase("Чарты США", collect_charts, apps, hist) or {}
     save("charts.json", charts)
@@ -786,10 +963,11 @@ def main():
     phase("Поиск по ключевым словам", search_keywords, apps, hist, meta, tops,
           list(dict.fromkeys(base + auto)))
     phase("Автоподсказки App Store", expand_keywords, apps, meta, base, auto)
+    phase("Запросы из названий приложений", name_keywords, apps, base, auto)
 
     computed = phase("Предварительный расчёт", compute, apps, hist, charts, chist, known)
     if computed:
-        order = explore_order(apps, computed[0])
+        order = explore_order(apps, computed[0], tops)
         phase("Другие приложения разработчиков", explore_developers, apps, hist, meta, order)
         phase("Похожие приложения", explore_pages, apps, hist, order)
 
@@ -803,7 +981,7 @@ def main():
     if final:
         res, info = final
         phase("Чистка базы", prune, apps, hist, res)
-        niche_rows = phase("Ниши", niches, apps, res, tops) or []
+        niche_rows = phase("Ниши", niches, apps, res, tops, auto) or []
         phase("Выгрузка для сайта", export, apps, res, info, meta, len(base) + len(auto), len(auto), niche_rows)
 
     save("apps.json", apps)
